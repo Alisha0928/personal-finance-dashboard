@@ -49,6 +49,46 @@ if page == "Dashboard":
         conn
     )
 
+# Dashboard date filter
+if page == "Dashboard":
+    st.subheader("📅 Select Period")
+
+    if not df.empty:
+        df["date"] = pd.to_datetime(df["date"]).dt.date
+
+        min_date = df["date"].min()
+        max_date = df["date"].max()
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            start_date = st.date_input(
+                "Start Date",
+                value=min_date,
+                min_value=min_date,
+                max_value=max_date
+            )
+
+        with col2:
+            end_date = st.date_input(
+                "End Date",
+                value=max_date,
+                min_value=min_date,
+                max_value=max_date
+            )
+
+        if start_date <= end_date:
+            dashboard_df = df[
+                (df["date"] >= start_date) &
+                (df["date"] <= end_date)
+            ].copy()
+        else:
+            st.warning("Start date must be before or equal to end date.")
+            dashboard_df = df.copy()
+    else:
+        st.info("Add transactions to use the date filter.")
+        dashboard_df = df.copy()
+
 # Transaction history with filters
 if page == "Transactions":
     st.subheader("📋 Transaction History")
@@ -287,11 +327,20 @@ df = pd.read_sql_query(
     conn
 )
 
-# Calculate totals
-income = df.loc[df["type"] == "Income", "amount"].sum()
-expenses = df.loc[df["type"] == "Expense", "amount"].sum()
-balance = income - expenses
+# Calculate totals for the selected dashboard date range
+if page == "Dashboard":
+    income = dashboard_df.loc[
+        dashboard_df["type"] == "Income", "amount"
+    ].sum()
 
+    expenses = dashboard_df.loc[
+        dashboard_df["type"] == "Expense", "amount"
+    ].sum()
+else:
+    income = df.loc[df["type"] == "Income", "amount"].sum()
+    expenses = df.loc[df["type"] == "Expense", "amount"].sum()
+
+balance = income - expenses
 
 # Savings Goal Tracker
 if page == "Dashboard":
@@ -304,58 +353,26 @@ if page == "Dashboard":
         step=1000.0
     )
 
-    # Calculate savings progress using current balance
-if balance > 0:
-    savings = balance
-else:
-    savings = 0
+    # Calculate savings progress
+    savings = max(balance, 0)
+    progress = min(savings / savings_goal, 1.0)
 
-progress = min(savings / savings_goal, 1.0)
+    col1, col2, col3 = st.columns(3)
 
-col1, col2, col3 = st.columns(3)
-
-col1.metric("Savings Available", f"Rs. {savings:,.2f}")
-col2.metric("Savings Goal", f"Rs. {savings_goal:,.2f}")
-col3.metric(
-    "Amount Remaining",
-    f"Rs. {max(savings_goal - savings, 0):,.2f}"
-)
-
-st.progress(progress)
-st.write(f"Goal Progress: **{progress * 100:.1f}%**")
-
-if savings >= savings_goal:
-    st.success("Congratulations! You have reached your savings goal! 🎉")
-else:
-    st.info("Keep saving to reach your goal!")
-
-# Display summary cards
-if page == "Dashboard":
-    st.subheader("Financial Overview")
-
-col1, col2, col3 = st.columns(3)
-
-with col1:
-    st.metric(
-        label="💰 Total Income",
-        value=f"Rs. {income:,.2f}",
-        help="Total income recorded in your account"
+    col1.metric("Savings Available", f"Rs. {savings:,.2f}")
+    col2.metric("Savings Goal", f"Rs. {savings_goal:,.2f}")
+    col3.metric(
+        "Amount Remaining",
+        f"Rs. {max(savings_goal - savings, 0):,.2f}"
     )
 
-with col2:
-    st.metric(
-        label="💸 Total Expenses",
-        value=f"Rs. {expenses:,.2f}",
-        help="Total expenses recorded in your account"
-    )
+    st.progress(progress)
+    st.write(f"Goal Progress: **{progress * 100:.1f}%**")
 
-with col3:
-    st.metric(
-        label="💵 Remaining Balance",
-        value=f"Rs. {balance:,.2f}",
-        help="Total income minus total expenses"
-    )
-
+    if savings >= savings_goal:
+        st.success("Congratulations! You have reached your savings goal! 🎉")
+    else:
+        st.info("Keep saving to reach your goal!")
 
 # Financial Insights
 if page == "Financial Reports":
@@ -510,122 +527,108 @@ if not df.empty:
 else:
     st.info("Add transactions to view the distribution chart.")
 
-# Show spending by category
-# Monthly budget management
-if page == "Budget Tracker":
-    st.subheader("🎯 Monthly Budget Tracker")
+# Dashboard charts
+if page == "Dashboard":
+    chart1, chart2 = st.columns(2)
 
-    if not df.empty:
-        budget_month = st.date_input(
-            "Select month",
-            value=pd.Timestamp.today().date(),
-            key="budget_month"
-        )
+    # Expenses by Category
+    with chart1:
+        st.subheader("🥧 Expenses by Category")
 
-        selected_month = pd.Timestamp(budget_month).strftime("%Y-%m")
+        if not dashboard_df.empty:
+            expense_df = dashboard_df[
+            dashboard_df["type"] == "Expense"
+            ].copy()
 
-        budget_categories = [
-            "Food",
-            "Transport",
-            "Education",
-            "Entertainment",
-            "Other"
-        ]
-
-        budgets = {}
-
-        
-        if not df.empty:
-        # Other budget code above...
-
-            with st.form("budget_form"):
-                st.write("Set your monthly spending limits (Rs.)")
-
-                for category in budget_categories:
-                    budgets[category] = st.number_input(
-                        f"{category} budget",
-                        min_value=0.0,
-                        value=0.0,
-                        step=500.0,
-                        key=f"budget_{category}"
-                    )
-
-            save_budget = st.form_submit_button("Check Budgets")
-
-    if save_budget:
-        month_df = df.copy()
-        month_df["date"] = pd.to_datetime(month_df["date"])
-
-        month_df = month_df[
-            (month_df["date"].dt.strftime("%Y-%m") == selected_month)
-            & (month_df["type"] == "Expense")
-        ]
-
-        spent = month_df.groupby("category")["amount"].sum()
-
-        for category, budget in budgets.items():
-            if budget > 0:
-                actual = float(spent.get(category, 0))
-                remaining = budget - actual
-
-                st.write(f"**{category}**")
-                st.progress(min(actual / budget, 1.0))
-                st.write(
-                    f"Spent: Rs. {actual:,.2f} / "
-                    f"Budget: Rs. {budget:,.2f}"
+            if not expense_df.empty:
+                category_summary = (
+                    expense_df.groupby("category")["amount"]
+                    .sum()
+                    .reset_index()
+                    .sort_values("amount", ascending=False)
                 )
 
-                if remaining < 0:
-                    st.error(
-                        f"Over budget by Rs. {abs(remaining):,.2f}"
-                    )
-                else:
-                    st.success(
-                        f"Remaining: Rs. {remaining:,.2f}"
-                    )
-    else:
-        st.info("Add transactions before setting budgets.")
+                category_chart = px.bar(
+                    category_summary,
+                    x="category",
+                    y="amount",
+                    title="Spending by Category",
+                    labels={
+                        "category": "Expense Category",
+                        "amount": "Amount (Rs.)"
+                    },
+                    color="amount",
+                    color_continuous_scale="Oranges",
+                    template="plotly_white"
+                )
 
-# Monthly income vs expenses chart
-if page == "Dashboard":
-    st.subheader("📊 Monthly Income vs Expenses")
+                category_chart.update_layout(
+                    xaxis_title="Expense Category",
+                    yaxis_title="Amount (Rs.)",
+                    coloraxis_showscale=False
+                )
 
-    if not df.empty:
-        monthly_df = df.copy()
+                st.plotly_chart(
+                    category_chart,
+                    use_container_width=True
+                )
+            else:
+                st.info("Add expense transactions to see category analysis.")
+        else:
+            st.info("Add transactions to see spending by category.")
 
-        monthly_df["date"] = pd.to_datetime(
-            monthly_df["date"]
-        )
+# Monthly Income vs Expenses
+    with chart2:
+        st.subheader("📊 Monthly Income vs Expenses")
 
-        monthly_df["month"] = (
-            monthly_df["date"].dt.to_period("M").astype(str)
-        )
+        if not dashboard_df.empty:
+            monthly_df = dashboard_df.copy()
+            monthly_df["date"] = pd.to_datetime(monthly_df["date"])
+            monthly_df["month"] = (
+                monthly_df["date"].dt.to_period("M").astype(str)
+            )
 
-        monthly_summary = (
-            monthly_df.groupby(["month", "type"])["amount"]
-            .sum()
-            .reset_index()
-        )
+            monthly_summary = (
+                monthly_df.groupby(["month", "type"])["amount"]
+                .sum()
+                .reset_index()
+            )
 
-        monthly_chart = px.bar(
-            monthly_summary,
-            x="month",
-            y="amount",
-            color="type",
-            barmode="group",
-            title="Monthly Financial Comparison",
-            labels={
-                "month": "Month",
-                "amount": "Amount (Rs.)",
-                "type": "Transaction Type"
-            }
-        )
+            monthly_chart = px.bar(
+                monthly_summary,
+                x="month",
+                y="amount",
+                color="type",
+                barmode="group",
+                title="Income vs Expenses by Month",
+                labels={
+                    "month": "Month",
+                    "amount": "Amount (Rs.)",
+                    "type": "Transaction Type"
+                },
+                color_discrete_map={
+                    "Income": "#2E8B57",
+                    "Expense": "#E76F51"
+                },
+                template="plotly_white"
+            )
 
-        st.plotly_chart(
-            monthly_chart,
-            use_container_width=True
-        )
-    else:
-        st.info("Add transactions to see monthly analysis.")
+            monthly_chart.update_layout(
+                legend_title_text="Transaction Type",
+                xaxis_title="Month",
+                yaxis_title="Amount (Rs.)",
+                hovermode="x unified"
+            )
+
+            monthly_chart.update_traces(
+                hovertemplate="%{y:,.2f} Rs.<extra></extra>"
+            )
+
+            st.plotly_chart(
+                monthly_chart,
+                use_container_width=True
+            )
+        else:
+            st.info("Add transactions to see monthly analysis.")
 
 conn.close()
