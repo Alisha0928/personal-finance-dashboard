@@ -10,6 +10,78 @@ st.set_page_config(
     layout="wide"
 )
 
+# Custom dashboard styling
+st.markdown("""
+<style>
+
+/* Make bordered containers stand out */
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border: 3px solid #222222 !important;
+    border-radius: 12px !important;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12) !important;
+}
+
+/* Give metric cards a stronger outline */
+div[data-testid="stMetric"] {
+    border: 1px solid #444444 !important;
+    border-radius: 8px !important;
+    padding: 12px !important;
+}
+
+/* Darker input borders */
+div[data-baseweb="input"] > div {
+    border: 2px solid #333333 !important;
+}
+
+/* Sidebar background */
+[data-testid="stSidebar"] {
+    background-color: #1E293B !important;
+}
+
+/* Sidebar text */
+[data-testid="stSidebar"] * {
+    color: #F8FAFC !important;
+}
+
+/* Sidebar navigation radio buttons */
+[data-testid="stSidebar"] [role="radiogroup"] label {
+    background-color: #334155;
+    border-radius: 8px;
+    padding: 8px;
+    margin-bottom: 5px;
+}
+
+/* Sidebar title */
+[data-testid="stSidebar"] h1 {
+    color: #FFFFFF !important;
+}
+
+/* Transaction table vertical column borders */
+div[class*="st-key-transaction_table"] div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+    border-right: 2px solid #333333 !important;
+    padding: 10px 12px !important;
+}
+
+/* Remove border after Actions column */
+div[class*="st-key-transaction_table"] div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:last-child {
+    border-right: none !important;
+}
+
+/* Horizontal separators between transaction rows */
+div[class*="st-key-transaction_table"] div[data-testid="stHorizontalBlock"] {
+    border-bottom: 1px solid #777777 !important;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+}
+
+/* Remove the border after the last column */
+.st-key-transaction_table [data-testid="stHorizontalBlock"] > [data-testid="column"]:last-child {
+    border-right: none !important;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
 # Create the database and transactions table
 conn = sqlite3.connect("finance.db")
 
@@ -24,6 +96,12 @@ conn.execute("""
     )
 """)
 conn.commit()
+
+# Load transactions from database
+df = pd.read_sql_query(
+    "SELECT * FROM transactions",
+    conn
+)
 
 # Sidebar Navigation
 st.sidebar.title("💰 Finance Dashboard")
@@ -89,39 +167,47 @@ if page == "Dashboard":
         st.info("Add transactions to use the date filter.")
         dashboard_df = df.copy()
 
-# Transaction history with filters
-if page == "Transactions":
-    st.subheader("📋 Transaction History")
 
+
+# TRANSACTIONS PAGE
+if page == "Transactions":
+
+    st.title("📋 Transactions")
+    st.caption("View and manage your income and expenses.")
+
+    # Transaction filters
     col1, col2, col3 = st.columns(3)
 
-col1, col2, col3 = st.columns(3)
+    with col1:
+        type_filter = st.selectbox(
+            "Transaction Type",
+            ["All", "Income", "Expense"],
+            key="type_filter"
+        )
 
-with col1:
-    type_filter = st.selectbox(
-        "Transaction Type",
-        ["All", "Income", "Expense"]
-    )
+    with col2:
+        category_filter = st.selectbox(
+            "Category",
+            ["All"] + sorted(
+                df["category"].dropna().unique().tolist()
+            ),
+            key="category_filter"
+        )
 
-with col2:
-    category_filter = st.selectbox(
-        "Category",
-        ["All"] + sorted(df["category"].dropna().unique().tolist())
-    )
+    with col3:
+        search_text = st.text_input(
+            "Search Description",
+            placeholder="Search transactions...",
+            key="search_transactions"
+        )
 
-with col3:
-    search_text = st.text_input(
-        "Search Description",
-        placeholder="Search transactions..."
-    )
+    # Apply filters
+    filtered_df = df.copy()
 
-# Apply filters
-filtered_df = df.copy()
-
-if type_filter != "All":
-    filtered_df = filtered_df[
-        filtered_df["type"] == type_filter
-    ]
+    if type_filter != "All":
+        filtered_df = filtered_df[
+            filtered_df["type"] == type_filter
+        ]
 
     if category_filter != "All":
         filtered_df = filtered_df[
@@ -131,195 +217,216 @@ if type_filter != "All":
     if search_text:
         filtered_df = filtered_df[
             filtered_df["note"].fillna("").str.contains(
-                search_text, case=False, na=False
+                search_text,
+                case=False,
+                na=False
             )
         ]
 
-# Display filtered transactions
-st.caption(f"Showing {len(filtered_df)} transaction(s)")
+    st.divider()
 
-st.dataframe(
-    filtered_df[
-        ["date", "type", "category", "amount", "note"]
-    ],
-    use_container_width=True,
-    hide_index=True
-)
+    # Transaction Table
+    st.subheader("Transaction List")
+    st.caption(f"Showing {len(filtered_df)} transaction(s)")
 
-# Export transactions to CSV
-st.subheader("📥 Export Transactions")
+    if not filtered_df.empty:
 
-if not filtered_df.empty:
-    csv_data = filtered_df.to_csv(index=False).encode("utf-8")
+        display_df = filtered_df[
+            ["date", "type", "category", "amount", "note"]
+        ].copy()
 
-    st.download_button(
-        label="Download Transactions as CSV",
-        data=csv_data,
-        file_name="my_transactions.csv",
-        mime="text/csv",
-        use_container_width=True
-    )
-else:
-    st.info("No transactions available to export.")
-
-# Delete a transaction
-if page == "Transactions":
-    st.subheader("🗑️ Delete Transaction")
-
-    if not df.empty:
-        transaction_ids = df["id"].tolist()
-
-    selected_id = st.selectbox(
-        "Select transaction ID to delete",
-        transaction_ids,
-        key="delete_transaction_id"
-    )
-
-    if st.button("Delete Selected Transaction"):
-        conn.execute(
-            "DELETE FROM transactions WHERE id = ?",
-            (selected_id,)
-        )
-        conn.commit()
-        st.success("Transaction deleted successfully!")
-        st.rerun()
-    else:
-        st.info("There are no transactions to delete.")
-
-
-# Edit a transaction
-if page == "Transactions":
-    st.subheader("✏️ Edit Transaction")
-
-    if not df.empty:
-        edit_id = st.selectbox(
-            "Select transaction ID to edit",
-            df["id"].tolist(),
-            key="edit_transaction_id"
-        )
-
-        transaction = df[df["id"] == edit_id].iloc[0]
-
-    if page == "Transactions":
-        with st.form("edit_transaction_form"):
-            edit_date = st.date_input(
-                "Date",
-                value=pd.to_datetime(transaction["date"]).date()
-            )
-
-        edit_type = st.selectbox(
+        display_df.columns = [
+            "Date",
             "Type",
-            ["Income", "Expense"],
-            index=["Income", "Expense"].index(
-                transaction["type"]
-            )
-        )
-
-        edit_category = st.text_input(
             "Category",
-            value=transaction["category"]
-        )
-
-        edit_amount = st.number_input(
             "Amount (Rs.)",
-            min_value=0.01,
-            value=float(transaction["amount"]),
-            step=100.0
+            "Description"
+        ]
+
+        st.dataframe(
+            display_df,
+            use_container_width=True,
+            hide_index=True,
+            height=300
         )
 
-        edit_note = st.text_input(
-            "Description",
-            value=str(transaction["note"])
-            if pd.notna(transaction["note"]) else ""
+        st.divider()
+        st.markdown("### ⋮ Transaction Actions")
+
+        selected_id = st.selectbox(
+            "Select a transaction",
+            filtered_df["id"].tolist(),
+            format_func=lambda transaction_id: (
+                f"ID {transaction_id} | "
+                f"{filtered_df.loc[filtered_df['id'] == transaction_id, 'date'].iloc[0]} | "
+                f"{filtered_df.loc[filtered_df['id'] == transaction_id, 'category'].iloc[0]}"
+            ),
+            key="action_transaction_id"
         )
 
-        update_button = st.form_submit_button(
-            "Update Transaction",
-            use_container_width=True
-        )
+        selected_transaction = filtered_df[
+            filtered_df["id"] == selected_id
+        ].iloc[0]
 
-        if update_button:
-            if not edit_category.strip():
-                st.error("Please enter a category.")
-            else:
-                conn.execute(
-                    """
-                    UPDATE transactions
-                    SET date = ?, type = ?, category = ?,
-                        amount = ?, note = ?
-                    WHERE id = ?
-                    """,
-                    (
-                        str(edit_date),
-                        edit_type,
-                        edit_category.strip(),
-                        edit_amount,
-                        edit_note.strip(),
-                        int(edit_id)
-                    )
-                )
-                conn.commit()
-                st.success("Transaction updated successfully!")
+        col1, col2, col3 = st.columns(3)
+
+        with col1:
+            if st.button("✏️ Edit", use_container_width=True):
+                st.session_state["edit_transaction_id"] = int(selected_id)
                 st.rerun()
-    else:
-        st.info("Add a transaction before trying to edit one.")
 
-    with st.form("transaction_form"):
+        with col2:
+            if st.button("🗑️ Delete", use_container_width=True):
+                st.session_state["confirm_delete_id"] = int(selected_id)
+                st.rerun()
+
+        with col3:
+            transaction_csv = pd.DataFrame(
+                [selected_transaction]
+            ).to_csv(index=False).encode("utf-8")
+
+            st.download_button(
+                "📥 Export",
+                data=transaction_csv,
+                file_name=f"transaction_{selected_id}.csv",
+                mime="text/csv",
+                use_container_width=True
+            )
+
+    else:
+        st.info("No transactions found. Try changing your filters.")
+
+    # Delete confirmation
+    if "confirm_delete_id" in st.session_state:
+
+        st.warning("Are you sure you want to delete this transaction?")
+
         col1, col2 = st.columns(2)
 
         with col1:
-            date = st.date_input("Transaction Date")
-            transaction_type = st.selectbox(
-                "Transaction Type",
-                ["Expense", "Income"]
-            )
-            amount = st.number_input(
-                "Amount (Rs.)",
-                min_value=0.0,
-                step=100.0
-            )
+            if st.button("Yes, Delete", type="primary"):
+                conn.execute(
+                    "DELETE FROM transactions WHERE id = ?",
+                    (st.session_state["confirm_delete_id"],)
+                )
+                conn.commit()
+                del st.session_state["confirm_delete_id"]
+                st.success("Transaction deleted successfully!")
+                st.rerun()
 
         with col2:
-            category = st.selectbox(
-                "Category",
-                [
-                    "Food",
-                    "Transport",
-                    "Education",
-                    "Entertainment",
-                    "Salary",
-                    "Other"
-                ]
-            )
-        note = st.text_input(
-            "Description",
-            placeholder="e.g. Grocery shopping"
-        )
+            if st.button("Cancel"):
+                del st.session_state["confirm_delete_id"]
+                st.rerun()
 
-        submitted = st.form_submit_button(
-            "➕ Add Transaction",
+    # Export all filtered transactions
+    st.divider()
+    st.subheader("📥 Export Transactions")
+
+    if not filtered_df.empty:
+
+        csv_data = filtered_df.to_csv(
+            index=False
+        ).encode("utf-8")
+
+        st.download_button(
+            label="Download Transactions as CSV",
+            data=csv_data,
+            file_name="my_transactions.csv",
+            mime="text/csv",
             use_container_width=True
         )
 
-    if submitted:
-        if amount <= 0:
-            st.error("Please enter an amount greater than zero.")
-        else:
-            conn.execute(
-                """INSERT INTO transactions
-                (date, type, category, amount, note)
-                VALUES (?, ?, ?, ?, ?)""",
-                (
-                    str(date),
-                    transaction_type,
-                    category,
-                    amount,
-                    note
+    # Edit transaction form
+    if "edit_transaction_id" in st.session_state:
+
+        edit_id = st.session_state["edit_transaction_id"]
+        selected_transaction = df[df["id"] == edit_id]
+
+        if not selected_transaction.empty:
+
+            transaction = selected_transaction.iloc[0]
+
+            st.divider()
+            st.subheader("✏️ Edit Transaction")
+
+            with st.form("edit_transaction_form"):
+
+                edit_date = st.date_input(
+                    "Date",
+                    value=pd.to_datetime(transaction["date"]).date()
                 )
-            )
-            conn.commit()
-            st.success("Transaction added successfully!")
-            st.rerun()
+
+                edit_type = st.selectbox(
+                    "Type",
+                    ["Income", "Expense"],
+                    index=["Income", "Expense"].index(
+                        transaction["type"]
+                    )
+                )
+
+                edit_category = st.text_input(
+                    "Category",
+                    value=transaction["category"]
+                )
+
+                edit_amount = st.number_input(
+                    "Amount (Rs.)",
+                    min_value=0.01,
+                    value=float(transaction["amount"]),
+                    step=100.0
+                )
+
+                edit_note = st.text_input(
+                    "Description",
+                    value=str(transaction["note"])
+                    if pd.notna(transaction["note"]) else ""
+                )
+
+                update_button = st.form_submit_button(
+                    "Update Transaction",
+                    use_container_width=True
+                )
+
+                cancel_button = st.form_submit_button(
+                    "Cancel",
+                    use_container_width=True
+                )
+
+            if update_button:
+
+                if not edit_category.strip():
+                    st.error("Please enter a category.")
+
+                else:
+                    conn.execute(
+                        """
+                        UPDATE transactions
+                        SET date = ?, type = ?, category = ?,
+                            amount = ?, note = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            str(edit_date),
+                            edit_type,
+                            edit_category.strip(),
+                            edit_amount,
+                            edit_note.strip(),
+                            int(edit_id)
+                        )
+                    )
+
+                    conn.commit()
+                    del st.session_state["edit_transaction_id"]
+                    st.success("Transaction updated successfully!")
+                    st.rerun()
+
+            if cancel_button:
+                del st.session_state["edit_transaction_id"]
+                st.rerun()
+
+        else:
+            del st.session_state["edit_transaction_id"]
 
 # Load saved transactions
 df = pd.read_sql_query(
@@ -342,16 +449,77 @@ else:
 
 balance = income - expenses
 
+# Financial Overview Summary Cards
+if page == "Dashboard":
+    st.subheader("Financial Overview")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        with st.container(border=True):
+            st.metric(
+                label="💰 Total Income",
+                value=f"Rs. {income:,.2f}"
+            )
+            st.caption("Your total recorded earnings")
+
+    with col2:
+        with st.container(border=True):
+            st.metric(
+                label="💸 Total Expenses",
+                value=f"Rs. {expenses:,.2f}"
+            )
+            st.caption("Your total recorded spending")
+
+    with col3:
+        with st.container(border=True):
+            st.metric(
+                label="🏦 Balance",
+                value=f"Rs. {balance:,.2f}"
+            )
+            st.caption("Income minus expenses")
+
+
 # Savings Goal Tracker
 if page == "Dashboard":
     st.subheader("🎯 Savings Goal Tracker")
 
-    savings_goal = st.number_input(
-        "Set your savings goal (Rs.)",
-        min_value=100.0,
-        value=50000.0,
-        step=1000.0
-    )
+    with st.container(border=True):
+        savings_goal = st.number_input(
+            "Set your savings goal (Rs.)",
+            min_value=100.0,
+            value=50000.0,
+            step=1000.0
+        )
+
+        savings = max(balance, 0)
+        progress = min(savings / savings_goal, 1.0)
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "💰 Savings Available",
+            f"Rs. {savings:,.2f}"
+        )
+
+        col2.metric(
+            "🎯 Savings Goal",
+            f"Rs. {savings_goal:,.2f}"
+        )
+
+        col3.metric(
+            "📌 Amount Remaining",
+            f"Rs. {max(savings_goal - savings, 0):,.2f}"
+        )
+
+        st.progress(progress)
+
+        st.caption(f"Goal Progress: {progress * 100:.1f}%")
+
+        if savings >= savings_goal:
+            st.success("Congratulations! You have reached your savings goal! 🎉")
+        else:
+            st.info("Keep saving to reach your goal!")
 
     # Calculate savings progress
     savings = max(balance, 0)
@@ -426,6 +594,39 @@ else:
     st.info("Add transactions to generate financial insights.")
 
 
+# Recent Transactions
+if page == "Dashboard":
+    st.subheader("🧾 Recent Transactions")
+
+    with st.container(border=True):
+        if not dashboard_df.empty:
+
+            recent_transactions = dashboard_df.sort_values(
+                by="date",
+                ascending=False
+            ).head(5)
+
+            display_df = recent_transactions[
+                ["date", "type", "category", "amount", "note"]
+            ].copy()
+
+            display_df.columns = [
+                "Date",
+                "Type",
+                "Category",
+                "Amount (Rs.)",
+                "Description"
+            ]
+
+            st.dataframe(
+                display_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+            st.info("No transactions available for the selected date range.")
+
 # Monthly Financial Report
 if page == "Financial Reports":
     st.subheader("📅 Monthly Financial Report")
@@ -496,6 +697,62 @@ if not df.empty:
 else:
     st.info("Add transactions to generate a monthly report.")
 
+
+# Monthly Savings Trend
+if page == "Dashboard":
+    st.subheader("📈 Monthly Savings Trend")
+
+    if not dashboard_df.empty:
+
+        savings_df = dashboard_df.copy()
+
+        savings_df["date"] = pd.to_datetime(savings_df["date"])
+        savings_df["month"] = savings_df["date"].dt.to_period("M").astype(str)
+
+        monthly_savings = (
+            savings_df.groupby(["month", "type"])["amount"]
+            .sum()
+            .unstack(fill_value=0)
+        )
+
+        if "Income" not in monthly_savings.columns:
+            monthly_savings["Income"] = 0
+
+        if "Expense" not in monthly_savings.columns:
+            monthly_savings["Expense"] = 0
+
+        monthly_savings["Savings"] = (
+            monthly_savings["Income"] - monthly_savings["Expense"]
+        )
+
+        savings_chart = px.line(
+            monthly_savings.reset_index(),
+            x="month",
+            y="Savings",
+            markers=True,
+            title="Monthly Savings Trend",
+            labels={
+                "month": "Month",
+                "Savings": "Savings (Rs.)"
+            },
+            template="plotly_white"
+        )
+
+        savings_chart.update_layout(
+            xaxis_title="Month",
+            yaxis_title="Savings (Rs.)",
+            hovermode="x unified"
+        )
+
+        st.plotly_chart(
+            savings_chart,
+            use_container_width=True
+        )
+
+    else:
+        st.info("Add transactions to see your savings trend.")
+
+
 # Income and Expense Distribution
 if page == "Dashboard":
     st.subheader("📊 Income vs Expense Distribution")
@@ -548,6 +805,7 @@ if page == "Dashboard":
                     .sort_values("amount", ascending=False)
                 )
 
+                
                 category_chart = px.bar(
                     category_summary,
                     x="category",
@@ -565,7 +823,17 @@ if page == "Dashboard":
                 category_chart.update_layout(
                     xaxis_title="Expense Category",
                     yaxis_title="Amount (Rs.)",
-                    coloraxis_showscale=False
+                    coloraxis_showscale=False,
+                    title_x=0.05,
+                    title_font_size=18,
+                    margin=dict(l=20, r=20, t=60, b=20),
+                    plot_bgcolor="white",
+                    paper_bgcolor="white"
+                )
+
+                category_chart.update_traces(
+                    marker_line_width=0,
+                    hovertemplate="%{x}: Rs. %{y:,.2f}<extra></extra>"
                 )
 
                 st.plotly_chart(
@@ -576,6 +844,7 @@ if page == "Dashboard":
                 st.info("Add expense transactions to see category analysis.")
         else:
             st.info("Add transactions to see spending by category.")
+
 
 # Monthly Income vs Expenses
     with chart2:
@@ -594,6 +863,7 @@ if page == "Dashboard":
                 .reset_index()
             )
 
+            # Create monthly chart
             monthly_chart = px.bar(
                 monthly_summary,
                 x="month",
@@ -613,21 +883,30 @@ if page == "Dashboard":
                 template="plotly_white"
             )
 
+            # Improve chart appearance
             monthly_chart.update_layout(
                 legend_title_text="Transaction Type",
                 xaxis_title="Month",
                 yaxis_title="Amount (Rs.)",
-                hovermode="x unified"
+                hovermode="x unified",
+                title_x=0.05,
+                title_font_size=18,
+                margin=dict(l=20, r=20, t=60, b=20),
+                plot_bgcolor="white",
+                paper_bgcolor="white",
+                bargap=0.25
             )
 
             monthly_chart.update_traces(
-                hovertemplate="%{y:,.2f} Rs.<extra></extra>"
+                hovertemplate="%{y:,.2f} Rs.<extra></extra>",
+                marker_line_width=0
             )
 
             st.plotly_chart(
                 monthly_chart,
                 use_container_width=True
             )
+
         else:
             st.info("Add transactions to see monthly analysis.")
 
