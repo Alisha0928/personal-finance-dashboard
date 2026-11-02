@@ -226,72 +226,93 @@ if page == "Transactions":
     st.divider()
 
     # Transaction Table
-    st.subheader("Transaction List")
-    st.caption(f"Showing {len(filtered_df)} transaction(s)")
+    col_title, col_export = st.columns([5, 1])
+
+    with col_title:
+        st.subheader("Transaction List")
+        st.caption(f"Showing {len(filtered_df)} transaction(s)")
+
+    with col_export:
+        with st.popover("⋮"):
+            if not filtered_df.empty:
+                csv_data = filtered_df.to_csv(
+                    index=False
+                ).encode("utf-8")
+
+                st.download_button(
+                    "📥 Export All",
+                    data=csv_data,
+                    file_name="my_transactions.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
+            else:
+                st.info("No transactions to export.")
 
     if not filtered_df.empty:
 
-        display_df = filtered_df[
-            ["date", "type", "category", "amount", "note"]
-        ].copy()
-
-        display_df.columns = [
-            "Date",
-            "Type",
-            "Category",
-            "Amount (Rs.)",
-            "Description"
-        ]
-
-        st.dataframe(
-            display_df,
-            use_container_width=True,
-            hide_index=True,
-            height=300
+        # Table headings
+        col1, col2, col3, col4, col5, col6 = st.columns(
+            [1.2, 0.9, 1, 1.2, 1.5, 0.6]
         )
+
+        col1.markdown("**Date**")
+        col2.markdown("**Type**")
+        col3.markdown("**Category**")
+        col4.markdown("**Amount (Rs.)**")
+        col5.markdown("**Description**")
+        col6.markdown("**Actions**")
 
         st.divider()
-        st.markdown("### ⋮ Transaction Actions")
 
-        selected_id = st.selectbox(
-            "Select a transaction",
-            filtered_df["id"].tolist(),
-            format_func=lambda transaction_id: (
-                f"ID {transaction_id} | "
-                f"{filtered_df.loc[filtered_df['id'] == transaction_id, 'date'].iloc[0]} | "
-                f"{filtered_df.loc[filtered_df['id'] == transaction_id, 'category'].iloc[0]}"
-            ),
-            key="action_transaction_id"
-        )
+        # Display each transaction
+        for _, transaction in filtered_df.iterrows():
 
-        selected_transaction = filtered_df[
-            filtered_df["id"] == selected_id
-        ].iloc[0]
+            transaction_id = int(transaction["id"])
 
-        col1, col2, col3 = st.columns(3)
-
-        with col1:
-            if st.button("✏️ Edit", use_container_width=True):
-                st.session_state["edit_transaction_id"] = int(selected_id)
-                st.rerun()
-
-        with col2:
-            if st.button("🗑️ Delete", use_container_width=True):
-                st.session_state["confirm_delete_id"] = int(selected_id)
-                st.rerun()
-
-        with col3:
-            transaction_csv = pd.DataFrame(
-                [selected_transaction]
-            ).to_csv(index=False).encode("utf-8")
-
-            st.download_button(
-                "📥 Export",
-                data=transaction_csv,
-                file_name=f"transaction_{selected_id}.csv",
-                mime="text/csv",
-                use_container_width=True
+            col1, col2, col3, col4, col5, col6 = st.columns(
+                [1.2, 0.9, 1, 1.2, 1.5, 0.6]
             )
+
+            col1.write(str(transaction["date"]))
+            col2.write(transaction["type"])
+            col3.write(transaction["category"])
+            col4.write(f"Rs. {transaction['amount']:,.2f}")
+            col5.write(str(transaction["note"] or ""))
+
+            with col6:
+                with st.popover("⋮"):
+
+                    if st.button(
+                        "✏️ Edit",
+                        key=f"edit_{transaction_id}",
+                        use_container_width=True
+                    ):
+                        st.session_state["edit_transaction_id"] = transaction_id
+                        st.rerun()
+
+                    if st.button(
+                        "🗑️ Delete",
+                        key=f"delete_{transaction_id}",
+                        use_container_width=True
+                    ):
+                        st.session_state["confirm_delete_id"] = transaction_id
+                        st.rerun()
+
+                    transaction_csv = pd.DataFrame(
+                        [transaction]
+                    ).to_csv(index=False).encode("utf-8")
+
+                    st.download_button(
+                        "📥 Export",
+                        data=transaction_csv,
+                        file_name=f"transaction_{transaction_id}.csv",
+                        mime="text/csv",
+                        key=f"export_{transaction_id}",
+                        use_container_width=True
+                    )
+
+            st.divider()
 
     else:
         st.info("No transactions found. Try changing your filters.")
@@ -318,24 +339,6 @@ if page == "Transactions":
             if st.button("Cancel"):
                 del st.session_state["confirm_delete_id"]
                 st.rerun()
-
-    # Export all filtered transactions
-    st.divider()
-    st.subheader("📥 Export Transactions")
-
-    if not filtered_df.empty:
-
-        csv_data = filtered_df.to_csv(
-            index=False
-        ).encode("utf-8")
-
-        st.download_button(
-            label="Download Transactions as CSV",
-            data=csv_data,
-            file_name="my_transactions.csv",
-            mime="text/csv",
-            use_container_width=True
-        )
 
     # Edit transaction form
     if "edit_transaction_id" in st.session_state:
@@ -521,34 +524,13 @@ if page == "Dashboard":
         else:
             st.info("Keep saving to reach your goal!")
 
-    # Calculate savings progress
-    savings = max(balance, 0)
-    progress = min(savings / savings_goal, 1.0)
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric("Savings Available", f"Rs. {savings:,.2f}")
-    col2.metric("Savings Goal", f"Rs. {savings_goal:,.2f}")
-    col3.metric(
-        "Amount Remaining",
-        f"Rs. {max(savings_goal - savings, 0):,.2f}"
-    )
-
-    st.progress(progress)
-    st.write(f"Goal Progress: **{progress * 100:.1f}%**")
-
-    if savings >= savings_goal:
-        st.success("Congratulations! You have reached your savings goal! 🎉")
-    else:
-        st.info("Keep saving to reach your goal!")
-
 # Financial Insights
 if page == "Financial Reports":
     st.subheader("💡 Financial Insights")
 
-if not df.empty:
-    insight_expenses = df[df["type"] == "Expense"]
-    insight_income = df[df["type"] == "Income"]
+    if not df.empty:
+        insight_expenses = df[df["type"] == "Expense"]
+        insight_income = df[df["type"] == "Income"]
 
     total_spent = insight_expenses["amount"].sum()
     total_earned = insight_income["amount"].sum()
@@ -629,74 +611,83 @@ if page == "Dashboard":
 
 # Monthly Financial Report
 if page == "Financial Reports":
-    st.subheader("📅 Monthly Financial Report")
 
-if not df.empty:
-    report_df = df.copy()
-    report_df["date"] = pd.to_datetime(report_df["date"])
+    if not df.empty:
+        report_df = df.copy()
+        report_df["date"] = pd.to_datetime(report_df["date"])
 
-    report_df["month"] = report_df["date"].dt.strftime("%Y-%m")
+        report_df["month"] = report_df["date"].dt.strftime("%Y-%m")
 
-    available_months = sorted(
-        report_df["month"].unique(),
-        reverse=True
-    )
+        available_months = sorted(
+            report_df["month"].unique(),
+            reverse=True
+        )
 
-    selected_month = st.selectbox(
-        "Select month for report",
-        available_months,
-        key="monthly_report_month"
-    )
+        selected_month = st.selectbox(
+            "Select month for report",
+            available_months,
+            key="monthly_report_month"
+        )
 
-    monthly_data = report_df[
-        report_df["month"] == selected_month
-    ]
-    
-    st.download_button(
-        label="📥 Download Monthly Report",
-        data=monthly_data.drop(columns=["month"]).to_csv(
-            index=False
-        ).encode("utf-8"),
-        file_name=f"financial_report_{selected_month}.csv",
-        mime="text/csv",
-        use_container_width=True
-    )
+        monthly_data = report_df[
+            report_df["month"] == selected_month
+        ]
 
-    monthly_income = monthly_data.loc[
-        monthly_data["type"] == "Income", "amount"
-    ].sum()
+        # Report heading and download menu
+        col_title, col_download = st.columns([5, 1])
 
-    monthly_expenses = monthly_data.loc[
-        monthly_data["type"] == "Expense", "amount"
-    ].sum()
+        with col_title:
+            st.subheader("📅 Monthly Financial Report")
 
-    monthly_savings = monthly_income - monthly_expenses
+        with col_download:
+            with st.popover("⋮"):
+                st.download_button(
+                    "📥 Download Monthly Report",
+                    data=monthly_data.drop(
+                        columns=["month"]
+                    ).to_csv(index=False).encode("utf-8"),
+                    file_name=f"financial_report_{selected_month}.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
 
-    col1, col2, col3 = st.columns(3)
+        monthly_income = monthly_data.loc[
+            monthly_data["type"] == "Income", "amount"
+        ].sum()
 
-    col1.metric(
-        "Monthly Income",
-        f"Rs. {monthly_income:,.2f}"
-    )
-    col2.metric(
-        "Monthly Expenses",
-        f"Rs. {monthly_expenses:,.2f}"
-    )
-    col3.metric(
-        "Net Savings",
-        f"Rs. {monthly_savings:,.2f}"
-    )
+        monthly_expenses = monthly_data.loc[
+            monthly_data["type"] == "Expense", "amount"
+        ].sum()
 
-    if monthly_savings > 0:
-        st.success("You earned more than you spent this month.")
-    elif monthly_savings < 0:
-        st.warning("Your expenses exceeded your income this month.")
+        monthly_savings = monthly_income - monthly_expenses
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Monthly Income",
+            f"Rs. {monthly_income:,.2f}"
+        )
+
+        col2.metric(
+            "Monthly Expenses",
+            f"Rs. {monthly_expenses:,.2f}"
+        )
+
+        col3.metric(
+            "Net Savings",
+            f"Rs. {monthly_savings:,.2f}"
+        )
+
+        if monthly_savings > 0:
+            st.success("You earned more than you spent this month.")
+        elif monthly_savings < 0:
+            st.warning("Your expenses exceeded your income this month.")
+        else:
+            st.info("Your income and expenses are equal this month.")
+
     else:
-        st.info("Your income and expenses are equal this month.")
-
-else:
-    st.info("Add transactions to generate a monthly report.")
-
+        st.subheader("📅 Monthly Financial Report")
+        st.info("Add transactions to generate a monthly report.")
 
 # Monthly Savings Trend
 if page == "Dashboard":
@@ -757,32 +748,32 @@ if page == "Dashboard":
 if page == "Dashboard":
     st.subheader("📊 Income vs Expense Distribution")
 
-if not df.empty:
-    type_summary = (
-        df.groupby("type")["amount"]
-        .sum()
-        .reset_index()
-    )
+    if not df.empty:
+        type_summary = (
+            df.groupby("type")["amount"]
+            .sum()
+            .reset_index()
+        )
 
-    fig_distribution = px.pie(
-        type_summary,
-        names="type",
-        values="amount",
-        title="Income and Expense Distribution",
-        hole=0.5
-    )
+        fig_distribution = px.pie(
+            type_summary,
+            names="type",
+            values="amount",
+            title="Income and Expense Distribution",
+            hole=0.5
+        )
 
-    fig_distribution.update_traces(
-        textinfo="label+percent",
-        hovertemplate="%{label}: Rs. %{value:,.2f}<extra></extra>"
-    )
+        fig_distribution.update_traces(
+            textinfo="label+percent",
+            hovertemplate="%{label}: Rs. %{value:,.2f}<extra></extra>"
+        )
 
-    st.plotly_chart(
-        fig_distribution,
-        use_container_width=True
-    )
-else:
-    st.info("Add transactions to view the distribution chart.")
+        st.plotly_chart(
+            fig_distribution,
+            use_container_width=True
+        )
+    else:
+        st.info("Add transactions to view the distribution chart.")
 
 # Dashboard charts
 if page == "Dashboard":
