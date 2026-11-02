@@ -167,13 +167,82 @@ if page == "Dashboard":
         st.info("Add transactions to use the date filter.")
         dashboard_df = df.copy()
 
-
-
 # TRANSACTIONS PAGE
 if page == "Transactions":
 
     st.title("📋 Transactions")
-    st.caption("View and manage your income and expenses.")
+
+    # Add Transaction Form
+    with st.expander("➕ Add New Transaction", expanded=True):
+
+        new_type = st.selectbox(
+            "Transaction Type",
+            ["Income", "Expense"],
+            key="new_transaction_type"
+        )
+
+        if new_type == "Income":
+            categories = [
+                "Salary",
+                "Business",
+                "Other"
+            ]
+        else:
+            categories = [
+                "Food",
+                "Transport",
+                "Education",
+                "Entertainment",
+                "Other"
+            ]
+
+        with st.form("add_transaction_form"):
+
+            new_date = st.date_input("Date")
+
+            new_category = st.selectbox(
+                "Category",
+                categories
+            )
+
+            new_amount = st.number_input(
+                "Amount (Rs.)",
+                min_value=0.01,
+                step=100.0
+            )
+
+            new_note = st.text_input(
+                "Description",
+                placeholder="Enter transaction description"
+            )
+
+            add_button = st.form_submit_button(
+                "➕ Add Transaction",
+                use_container_width=True
+            )
+
+        if add_button:
+
+            conn.execute(
+                """
+                INSERT INTO transactions
+                (date, type, category, amount, note)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    str(new_date),
+                    new_type,
+                    new_category,
+                    new_amount,
+                    new_note.strip()
+                )
+            )
+
+            conn.commit()
+            st.success("Transaction added successfully!")
+            st.rerun()
+
+    st.subheader("Search Transaction")
 
     # Transaction filters
     col1, col2, col3 = st.columns(3)
@@ -223,8 +292,6 @@ if page == "Transactions":
             )
         ]
 
-    st.divider()
-
     # Transaction Table
     col_title, col_export = st.columns([5, 1])
 
@@ -263,59 +330,78 @@ if page == "Transactions":
         col5.markdown("**Description**")
         col6.markdown("**Actions**")
 
-        st.divider()
 
-        # Display each transaction
-        for _, transaction in filtered_df.iterrows():
+        
+    if not filtered_df.empty:
 
-            transaction_id = int(transaction["id"])
+        # Display transactions as a proper table
+        st.dataframe(
+            filtered_df[
+                ["date", "type", "category", "amount", "note"]
+            ].rename(
+                columns={
+                    "date": "Date",
+                    "type": "Type",
+                    "category": "Category",
+                    "amount": "Amount (Rs.)",
+                    "note": "Description"
+                }
+            ),
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Amount (Rs.)": st.column_config.NumberColumn(
+                    "Amount (Rs.)",
+                    format="Rs. %.2f"
+                )
+            }
+        )
+        
+        # Transaction Actions
+        with st.expander("⚙️ Manage Selected Transaction", expanded=False):
 
-            col1, col2, col3, col4, col5, col6 = st.columns(
-                [1.2, 0.9, 1, 1.2, 1.5, 0.6]
+            transaction_ids = filtered_df["id"].astype(int).tolist()
+
+            selected_id = st.selectbox(
+                "Select a transaction",
+                transaction_ids,
+                format_func=lambda x: (
+                    f"ID {x} | "
+                    f"{filtered_df.loc[filtered_df['id'] == x, 'date'].iloc[0]} | "
+                    f"{filtered_df.loc[filtered_df['id'] == x, 'type'].iloc[0]} | "
+                    f"{filtered_df.loc[filtered_df['id'] == x, 'category'].iloc[0]}"
+                ),
+                key="manage_transaction"
             )
 
-            col1.write(str(transaction["date"]))
-            col2.write(transaction["type"])
-            col3.write(transaction["category"])
-            col4.write(f"Rs. {transaction['amount']:,.2f}")
-            col5.write(str(transaction["note"] or ""))
+            action_col1, action_col2, action_col3 = st.columns(3)
 
-            with col6:
-                with st.popover("⋮"):
+            with action_col1:
+                if st.button("✏️ Edit", use_container_width=True):
+                    st.session_state["edit_transaction_id"] = selected_id
+                    st.rerun()
 
-                    if st.button(
-                        "✏️ Edit",
-                        key=f"edit_{transaction_id}",
-                        use_container_width=True
-                    ):
-                        st.session_state["edit_transaction_id"] = transaction_id
-                        st.rerun()
+            with action_col2:
+                if st.button("🗑️ Delete", use_container_width=True):
+                    st.session_state["confirm_delete_id"] = selected_id
+                    st.rerun()
 
-                    if st.button(
-                        "🗑️ Delete",
-                        key=f"delete_{transaction_id}",
-                        use_container_width=True
-                    ):
-                        st.session_state["confirm_delete_id"] = transaction_id
-                        st.rerun()
+            with action_col3:
+                selected_transaction = filtered_df[
+                    filtered_df["id"] == selected_id
+                ]
 
-                    transaction_csv = pd.DataFrame(
-                        [transaction]
-                    ).to_csv(index=False).encode("utf-8")
+                transaction_csv = selected_transaction.to_csv(
+                    index=False
+                ).encode("utf-8")
 
-                    st.download_button(
-                        "📥 Export",
-                        data=transaction_csv,
-                        file_name=f"transaction_{transaction_id}.csv",
-                        mime="text/csv",
-                        key=f"export_{transaction_id}",
-                        use_container_width=True
-                    )
-
-            st.divider()
-
-    else:
-        st.info("No transactions found. Try changing your filters.")
+                st.download_button(
+                    "📥 Export",
+                    data=transaction_csv,
+                    file_name=f"transaction_{selected_id}.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
 
     # Delete confirmation
     if "confirm_delete_id" in st.session_state:
@@ -350,7 +436,6 @@ if page == "Transactions":
 
             transaction = selected_transaction.iloc[0]
 
-            st.divider()
             st.subheader("✏️ Edit Transaction")
 
             with st.form("edit_transaction_form"):
@@ -436,6 +521,212 @@ df = pd.read_sql_query(
     "SELECT * FROM transactions ORDER BY date DESC",
     conn
 )
+
+# BUDGET TRACKER
+if page == "Budget Tracker":
+
+    st.title("💰 Monthly Budget Tracker")
+    st.write("Set spending limits and monitor your monthly expenses.")
+
+    # Create budget table if it does not exist
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS budgets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            month TEXT,
+            category TEXT,
+            amount REAL,
+            UNIQUE(month, category)
+        )
+    """)
+    conn.commit()
+
+    # Select month
+    selected_budget_date = st.date_input(
+        "Select Month",
+        value=pd.Timestamp.today().date().replace(day=1),
+        key="budget_month"
+    )
+
+    selected_month = selected_budget_date.strftime("%Y-%m")
+
+    categories = [
+        "Food",
+        "Transport",
+        "Education",
+        "Entertainment",
+        "Salary",
+        "Business",
+        "Other"
+    ]
+
+    # Add or update budget
+    st.subheader("Set Your Monthly Budget")
+
+    with st.form("budget_form"):
+
+        budget_category = st.selectbox(
+            "Select Category",
+            categories
+        )
+
+        budget_amount = st.number_input(
+            "Budget Amount (Rs.)",
+            min_value=100.0,
+            step=500.0
+        )
+
+        save_budget = st.form_submit_button(
+            "Save Budget",
+            use_container_width=True
+        )
+
+    if save_budget:
+
+        conn.execute("""
+            INSERT INTO budgets (month, category, amount)
+            VALUES (?, ?, ?)
+            ON CONFLICT(month, category)
+            DO UPDATE SET amount = excluded.amount
+        """, (
+            selected_month,
+            budget_category,
+            budget_amount
+        ))
+
+        conn.commit()
+        st.success("Budget saved successfully!")
+        st.rerun()
+
+   
+    # Display budget comparison
+    st.subheader("📊 Budget Overview")
+
+    saved_budgets = pd.read_sql_query(
+        "SELECT * FROM budgets WHERE month = ?",
+        conn,
+        params=(selected_month,)
+    )
+
+    if not saved_budgets.empty:
+
+        # Manage selected budget
+        with st.expander("⚙️ Manage Selected Budget", expanded=False):
+
+            selected_budget_id = st.selectbox(
+                "Select a budget",
+                saved_budgets["id"].astype(int).tolist(),
+                format_func=lambda x: (
+                    f"{saved_budgets.loc[saved_budgets['id'] == x, 'category'].iloc[0]} | "
+                    f"Rs. {saved_budgets.loc[saved_budgets['id'] == x, 'amount'].iloc[0]:,.2f}"
+                ),
+                key="manage_budget"
+            )
+
+            selected_budget = saved_budgets[
+                saved_budgets["id"] == selected_budget_id
+            ].iloc[0]
+
+            with st.form("manage_budget_form"):
+
+                new_budget_amount = st.number_input(
+                    "Budget Amount (Rs.)",
+                    min_value=100.0,
+                    value=float(selected_budget["amount"]),
+                    step=500.0
+                )
+
+                confirm_delete = st.checkbox(
+                    "I confirm that I want to delete this budget"
+                )
+
+                action_col1, action_col2 = st.columns(2)
+
+                with action_col1:
+                    update_budget = st.form_submit_button(
+                        "✏️ Update Budget",
+                        use_container_width=True
+                    )
+
+                with action_col2:
+                    delete_budget = st.form_submit_button(
+                        "🗑️ Delete Budget",
+                        use_container_width=True
+                    )
+
+            if update_budget:
+
+                conn.execute(
+                    """
+                    UPDATE budgets
+                    SET amount = ?
+                    WHERE id = ?
+                    """,
+                    (new_budget_amount, selected_budget_id)
+                )
+
+                conn.commit()
+                st.success("Budget updated successfully!")
+                st.rerun()
+
+            if delete_budget:
+
+                if confirm_delete:
+
+                    conn.execute(
+                        "DELETE FROM budgets WHERE id = ?",
+                        (selected_budget_id,)
+                    )
+
+                    conn.commit()
+                    st.success("Budget deleted successfully!")
+                    st.rerun()
+
+                else:
+                    st.warning("Please confirm before deleting the budget.")
+
+        st.divider()
+
+        # Show budget comparison
+        report_df = df.copy()
+        report_df["date"] = pd.to_datetime(report_df["date"])
+
+        monthly_expenses = report_df[
+            (report_df["date"].dt.strftime("%Y-%m") == selected_month) &
+            (report_df["type"] == "Expense")
+        ]
+
+        for _, budget in saved_budgets.iterrows():
+
+            category = budget["category"]
+            budget_limit = budget["amount"]
+
+            actual_spending = monthly_expenses.loc[
+                monthly_expenses["category"] == category,
+                "amount"
+            ].sum()
+
+            remaining = budget_limit - actual_spending
+
+            st.write(f"**{category}**")
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric("Budget", f"Rs. {budget_limit:,.2f}")
+            col2.metric("Spent", f"Rs. {actual_spending:,.2f}")
+            col3.metric("Remaining", f"Rs. {remaining:,.2f}")
+
+            progress = min(actual_spending / budget_limit, 1.0)
+            st.progress(progress)
+
+            if actual_spending > budget_limit:
+                st.warning(f"You exceeded your {category} budget!")
+            else:
+                st.success(f"You are within your {category} budget.")
+
+            st.divider()
+
+    else:
+        st.info("No budgets set for this month. Add a budget to get started.")
 
 # Calculate totals for the selected dashboard date range
 if page == "Dashboard":
@@ -524,6 +815,7 @@ if page == "Dashboard":
         else:
             st.info("Keep saving to reach your goal!")
 
+
 # Financial Insights
 if page == "Financial Reports":
     st.subheader("💡 Financial Insights")
@@ -532,49 +824,48 @@ if page == "Financial Reports":
         insight_expenses = df[df["type"] == "Expense"]
         insight_income = df[df["type"] == "Income"]
 
-    total_spent = insight_expenses["amount"].sum()
-    total_earned = insight_income["amount"].sum()
+        total_spent = insight_expenses["amount"].sum()
+        total_earned = insight_income["amount"].sum()
 
-    if not insight_expenses.empty:
-        category_spending = (
-            insight_expenses.groupby("category")["amount"]
-            .sum()
-        )
+        if not insight_expenses.empty:
+            category_spending = (
+                insight_expenses.groupby("category")["amount"]
+                .sum()
+            )
 
-        highest_category = category_spending.idxmax()
-        highest_amount = category_spending.max()
+            highest_category = category_spending.idxmax()
+            highest_amount = category_spending.max()
 
-        st.write(
-            f"🛒 Your highest-spending category is **{highest_category}**, "
-            f"with Rs. {highest_amount:,.2f} spent."
-        )
-    else:
-        st.info("Add some expenses to see your spending insights.")
-
-    if total_earned > 0:
-        spending_ratio = (total_spent / total_earned) * 100
-
-        st.write(
-            f"📊 You have spent **{spending_ratio:.1f}%** "
-            "of your recorded income."
-        )
-
-        if spending_ratio > 80:
-            st.warning(
-                "Your spending is relatively high compared with your income. "
-                "Consider reviewing your expenses."
+            st.write(
+                f"🛒 Your highest-spending category is **{highest_category}**, "
+                f"with Rs. {highest_amount:,.2f} spent."
             )
         else:
-            st.success(
-                "Your recorded spending is below 80% of your income. "
-                "Keep monitoring your expenses."
+            st.info("Add some expenses to see your spending insights.")
+
+        if total_earned > 0:
+            spending_ratio = (total_spent / total_earned) * 100
+
+            st.write(
+                f"📊 You have spent **{spending_ratio:.1f}%** "
+                "of your recorded income."
             )
+
+            if spending_ratio > 80:
+                st.warning(
+                    "Your spending is relatively high compared with your income. "
+                    "Consider reviewing your expenses."
+                )
+            else:
+                st.success(
+                    "Your recorded spending is below 80% of your income. "
+                    "Keep monitoring your expenses."
+                )
+        else:
+            st.info("Record some income to compare your spending with it.")
+
     else:
-        st.info("Record some income to compare your spending with it.")
-
-else:
-    st.info("Add transactions to generate financial insights.")
-
+        st.info("Add transactions to generate financial insights.")
 
 # Recent Transactions
 if page == "Dashboard":
