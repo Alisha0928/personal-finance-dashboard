@@ -1,0 +1,23 @@
+<?xml version="1.0" ?>
+<mxfile host="app.diagrams.net" modified="2026-11-02T00:00:00.000Z" agent="ChatGPT" version="24.7.17" type="device">
+  <diagram id="finance-db-design" name="Database Design">
+    <mxGraphModel dx="1000" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Personal Finance Dashboard – Database Design" style="text;html=1;align=center;verticalAlign=middle;fontSize=22;fontStyle=1;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="150" y="35" width="800" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="transactions" value="transactions&lt;br&gt;&lt;hr&gt;&lt;div style='text-align:left;padding:8px'&gt;&lt;b&gt;id&lt;/b&gt; : INTEGER (Primary Key)&lt;br&gt;date : TEXT&lt;br&gt;type : TEXT&lt;br&gt;category : TEXT&lt;br&gt;amount : REAL&lt;br&gt;note : TEXT&lt;/div&gt;" style="swimlane;html=1;startSize=34;horizontal=1;rounded=0;whiteSpace=wrap;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;fontSize=16;fontStyle=1;align=center;" vertex="1" parent="1">
+          <mxGeometry x="115" y="160" width="360" height="260" as="geometry"/>
+        </mxCell>
+        <mxCell id="budgets" value="budgets&lt;br&gt;&lt;hr&gt;&lt;div style='text-align:left;padding:8px'&gt;&lt;b&gt;id&lt;/b&gt; : INTEGER (Primary Key)&lt;br&gt;month : TEXT&lt;br&gt;category : TEXT&lt;br&gt;amount : REAL&lt;br&gt;&lt;br&gt;&lt;i&gt;Unique constraint: (month, category)&lt;/i&gt;&lt;/div&gt;" style="swimlane;html=1;startSize=34;horizontal=1;rounded=0;whiteSpace=wrap;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;fontSize=16;fontStyle=1;align=center;" vertex="1" parent="1">
+          <mxGeometry x="625" y="160" width="360" height="260" as="geometry"/>
+        </mxCell>
+        <mxCell id="note" value="Note:&lt;br&gt;• The two tables do not have a direct foreign-key relationship in the current application.&lt;br&gt;• The savings goal is entered in the Dashboard and is not stored as a separate database table." style="shape=note;html=1;whiteSpace=wrap;size=18;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=13;align=left;verticalAlign=middle;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="245" y="500" width="610" height="110" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

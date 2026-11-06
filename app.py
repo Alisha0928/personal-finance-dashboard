@@ -3,6 +3,8 @@ import sqlite3
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+import os
+import tempfile
 
 st.set_page_config(
     page_title="Finance Dashboard",
@@ -82,25 +84,23 @@ div[class*="st-key-transaction_table"] div[data-testid="stHorizontalBlock"] {
 </style>
 """, unsafe_allow_html=True)
 
-# Create the database and transactions table
-conn = sqlite3.connect("finance.db")
+from database import (
+    create_connection,
+    create_tables,
+    add_transaction,
+    get_transactions,
+    delete_transaction,
+    update_transaction
+)
 
-conn.execute("""
-    CREATE TABLE IF NOT EXISTS transactions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        date TEXT,
-        type TEXT,
-        category TEXT,
-        amount REAL,
-        note TEXT
-    )
-""")
-conn.commit()
+# Initialize database
+create_tables()
+conn = create_connection()
 
-# Load transactions from database
-df = pd.read_sql_query(
-    "SELECT * FROM transactions",
-    conn
+# Load saved transactions
+df = pd.DataFrame(
+    get_transactions(),
+    columns=["id", "date", "type", "category", "amount", "note"]
 )
 
 # Sidebar Navigation
@@ -113,7 +113,8 @@ page = st.sidebar.radio(
         "Dashboard",
         "Transactions",
         "Budget Tracker",
-        "Financial Reports"
+        "Financial Reports",
+        "Data Backup & Restore"
     ]
 )
 
@@ -223,22 +224,14 @@ if page == "Transactions":
 
         if add_button:
 
-            conn.execute(
-                """
-                INSERT INTO transactions
-                (date, type, category, amount, note)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (
-                    str(new_date),
-                    new_type,
-                    new_category,
-                    new_amount,
-                    new_note.strip()
-                )
+            add_transaction(
+                new_date,
+                new_type,
+                new_category,
+                new_amount,
+                new_note.strip()
             )
 
-            conn.commit()
             st.success("Transaction added successfully!")
             st.rerun()
 
@@ -265,7 +258,7 @@ if page == "Transactions":
 
     with col3:
         search_text = st.text_input(
-            "Search Description",
+            "Description",
             placeholder="Search transactions...",
             key="search_transactions"
         )
@@ -403,7 +396,7 @@ if page == "Transactions":
                     use_container_width=True
                 )
 
-    # Delete confirmation
+        # Delete confirmation
     if "confirm_delete_id" in st.session_state:
 
         st.warning("Are you sure you want to delete this transaction?")
@@ -412,11 +405,11 @@ if page == "Transactions":
 
         with col1:
             if st.button("Yes, Delete", type="primary"):
-                conn.execute(
-                    "DELETE FROM transactions WHERE id = ?",
-                    (st.session_state["confirm_delete_id"],)
+
+                delete_transaction(
+                    st.session_state["confirm_delete_id"]
                 )
-                conn.commit()
+
                 del st.session_state["confirm_delete_id"]
                 st.success("Transaction deleted successfully!")
                 st.rerun()
@@ -427,100 +420,86 @@ if page == "Transactions":
                 st.rerun()
 
     # Edit transaction form
-    if "edit_transaction_id" in st.session_state:
+if "edit_transaction_id" in st.session_state:
 
-        edit_id = st.session_state["edit_transaction_id"]
-        selected_transaction = df[df["id"] == edit_id]
+    edit_id = st.session_state["edit_transaction_id"]
+    selected_transaction = df[df["id"] == edit_id]
 
-        if not selected_transaction.empty:
+    if not selected_transaction.empty:
 
-            transaction = selected_transaction.iloc[0]
+        transaction = selected_transaction.iloc[0]
 
-            st.subheader("✏️ Edit Transaction")
+        st.subheader("✏️ Edit Transaction")
 
-            with st.form("edit_transaction_form"):
+        with st.form("edit_transaction_form"):
 
-                edit_date = st.date_input(
-                    "Date",
-                    value=pd.to_datetime(transaction["date"]).date()
+            edit_date = st.date_input(
+                "Date",
+                value=pd.to_datetime(transaction["date"]).date()
+            )
+
+            edit_type = st.selectbox(
+                "Type",
+                ["Income", "Expense"],
+                index=["Income", "Expense"].index(
+                    transaction["type"]
+                )
+            )
+
+            edit_category = st.text_input(
+                "Category",
+                value=transaction["category"]
+            )
+
+            edit_amount = st.number_input(
+                "Amount (Rs.)",
+                min_value=0.01,
+                value=float(transaction["amount"]),
+                step=100.0
+            )
+
+            edit_note = st.text_input(
+                "Description",
+                value=str(transaction["note"])
+                if pd.notna(transaction["note"]) else ""
+            )
+
+            update_button = st.form_submit_button(
+                "Update Transaction",
+                use_container_width=True
+            )
+
+            cancel_button = st.form_submit_button(
+                "Cancel",
+                use_container_width=True
+            )
+
+        # Handle form buttons
+        if update_button:
+
+            if not edit_category.strip():
+                st.error("Please enter a category.")
+
+            else:
+                update_transaction(
+                    int(edit_id),
+                    edit_date,
+                    edit_type,
+                    edit_category.strip(),
+                    edit_amount,
+                    edit_note.strip()
                 )
 
-                edit_type = st.selectbox(
-                    "Type",
-                    ["Income", "Expense"],
-                    index=["Income", "Expense"].index(
-                        transaction["type"]
-                    )
-                )
-
-                edit_category = st.text_input(
-                    "Category",
-                    value=transaction["category"]
-                )
-
-                edit_amount = st.number_input(
-                    "Amount (Rs.)",
-                    min_value=0.01,
-                    value=float(transaction["amount"]),
-                    step=100.0
-                )
-
-                edit_note = st.text_input(
-                    "Description",
-                    value=str(transaction["note"])
-                    if pd.notna(transaction["note"]) else ""
-                )
-
-                update_button = st.form_submit_button(
-                    "Update Transaction",
-                    use_container_width=True
-                )
-
-                cancel_button = st.form_submit_button(
-                    "Cancel",
-                    use_container_width=True
-                )
-
-            if update_button:
-
-                if not edit_category.strip():
-                    st.error("Please enter a category.")
-
-                else:
-                    conn.execute(
-                        """
-                        UPDATE transactions
-                        SET date = ?, type = ?, category = ?,
-                            amount = ?, note = ?
-                        WHERE id = ?
-                        """,
-                        (
-                            str(edit_date),
-                            edit_type,
-                            edit_category.strip(),
-                            edit_amount,
-                            edit_note.strip(),
-                            int(edit_id)
-                        )
-                    )
-
-                    conn.commit()
-                    del st.session_state["edit_transaction_id"]
-                    st.success("Transaction updated successfully!")
-                    st.rerun()
-
-            if cancel_button:
                 del st.session_state["edit_transaction_id"]
+                st.success("Transaction updated successfully!")
                 st.rerun()
 
-        else:
+        if cancel_button:
             del st.session_state["edit_transaction_id"]
+            st.rerun()
 
-# Load saved transactions
-df = pd.read_sql_query(
-    "SELECT * FROM transactions ORDER BY date DESC",
-    conn
-)
+    else:
+        del st.session_state["edit_transaction_id"]
 
 # BUDGET TRACKER
 if page == "Budget Tracker":
@@ -684,8 +663,6 @@ if page == "Budget Tracker":
                 else:
                     st.warning("Please confirm before deleting the budget.")
 
-        st.divider()
-
         # Show budget comparison
         report_df = df.copy()
         report_df["date"] = pd.to_datetime(report_df["date"])
@@ -723,7 +700,6 @@ if page == "Budget Tracker":
             else:
                 st.success(f"You are within your {category} budget.")
 
-            st.divider()
 
     else:
         st.info("No budgets set for this month. Add a budget to get started.")
@@ -1026,14 +1002,12 @@ if page == "Dashboard":
             hovermode="x unified"
         )
 
-        st.plotly_chart(
-            savings_chart,
+        st.plotly_chart(savings_chart,
             use_container_width=True
         )
 
     else:
         st.info("Add transactions to see your savings trend.")
-
 
 # Income and Expense Distribution
 if page == "Dashboard":
@@ -1087,7 +1061,6 @@ if page == "Dashboard":
                     .sort_values("amount", ascending=False)
                 )
 
-                
                 category_chart = px.bar(
                     category_summary,
                     x="category",
@@ -1191,5 +1164,103 @@ if page == "Dashboard":
 
         else:
             st.info("Add transactions to see monthly analysis.")
+            
+
+# Data Backup & Restore Page
+if page == "Data Backup & Restore":
+
+    st.title("💾 Data Backup & Restore")
+    st.write("Create a backup of your financial data.")
+
+    # Show restore success message
+    if st.session_state.get("restore_success", False):
+        st.success("Database restored successfully!")
+        st.session_state["restore_success"] = False
+
+    # Download Database Backup
+    st.subheader("Download Database Backup")
+
+    if st.button("Prepare Backup"):
+
+        conn.commit()
+
+        with open("finance.db", "rb") as file:
+            backup_data = file.read()
+
+        st.download_button(
+            label="Download Backup",
+            data=backup_data,
+            file_name="finance_backup.db",
+            mime="application/octet-stream"
+        )
+
+    # Restore Database
+    st.subheader("Restore Database")
+
+    uploaded_file = st.file_uploader(
+        "Upload your database backup",
+        type=["db"]
+    )
+
+    if uploaded_file is not None:
+
+        if st.button("Restore Backup"):
+
+            temp_path = None
+
+            try:
+                # Save uploaded backup temporarily
+                with tempfile.NamedTemporaryFile(
+                    delete=False,
+                    suffix=".db",
+                    dir=os.path.dirname(os.path.abspath("finance.db"))
+                ) as temp_file:
+
+                    temp_file.write(uploaded_file.getvalue())
+                    temp_path = temp_file.name
+
+                # Validate uploaded database
+                test_conn = sqlite3.connect(temp_path)
+
+                integrity = test_conn.execute(
+                    "PRAGMA integrity_check"
+                ).fetchone()[0]
+
+                tables = [
+                    row[0] for row in test_conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                ]
+
+                test_conn.close()
+
+                if integrity != "ok":
+                    raise ValueError("The backup file is damaged.")
+
+                if not all(
+                    table in tables
+                    for table in ["transactions", "budgets"]
+                ):
+                    raise ValueError(
+                        "The backup does not contain the required tables."
+                    )
+
+                # Close current database connection
+                conn.commit()
+                conn.close()
+
+                # Replace current database
+                os.replace(temp_path, "finance.db")
+                temp_path = None
+
+                st.session_state["restore_success"] = True
+                st.rerun()
+
+            except Exception as e:
+                st.error(f"Restore failed: {e}")
+
+            finally:
+                if temp_path and os.path.exists(temp_path):
+                    os.remove(temp_path)
 
 conn.close()
