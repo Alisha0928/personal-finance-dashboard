@@ -1,5 +1,3 @@
-
-import sqlite3
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -85,7 +83,6 @@ div[class*="st-key-transaction_table"] div[data-testid="stHorizontalBlock"] {
 """, unsafe_allow_html=True)
 
 from database import (
-    create_connection,
     create_tables,
     add_transaction,
     get_transactions,
@@ -101,7 +98,7 @@ from database import (
 
 # Initialize database
 create_tables()
-conn = create_connection()
+
 
 # Load saved transactions
 df = pd.DataFrame(
@@ -127,12 +124,6 @@ page = st.sidebar.radio(
 if page == "Dashboard":
     st.title("💰 Personal Finance Dashboard")
     st.write("Track your income, expenses, and savings.")
-
-# Load saved transactions from the database
-    df = pd.read_sql_query(
-        "SELECT * FROM transactions ORDER BY date DESC",
-        conn
-    )
 
 # Dashboard date filter
 if page == "Dashboard":
@@ -316,48 +307,32 @@ if page == "Transactions":
                 st.info("No transactions to export.")
 
     if not filtered_df.empty:
-
-        # Table headings
-        col1, col2, col3, col4, col5, col6 = st.columns(
-            [1.2, 0.9, 1, 1.2, 1.5, 0.6]
-        )
-
-        col1.markdown("**Date**")
-        col2.markdown("**Type**")
-        col3.markdown("**Category**")
-        col4.markdown("**Amount (Rs.)**")
-        col5.markdown("**Description**")
-        col6.markdown("**Actions**")
-
-
-        
-    if not filtered_df.empty:
-
         # Display transactions as a proper table
-        st.dataframe(
-            filtered_df[
-                ["date", "type", "category", "amount", "note"]
-            ].rename(
-                columns={
-                    "date": "Date",
-                    "type": "Type",
-                    "category": "Category",
-                    "amount": "Amount (Rs.)",
-                    "note": "Description"
+            st.dataframe(
+                filtered_df[
+                    ["date", "type", "category", "amount", "note"]
+                ].rename(
+                    columns={
+                        "date": "Date",
+                        "type": "Type",
+                        "category": "Category",
+                        "amount": "Amount (Rs.)",
+                        "note": "Description"
+                    }
+                ),
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Amount (Rs.)": st.column_config.NumberColumn(
+                        "Amount (Rs.)",
+                        format="Rs. %.2f"
+                    )
                 }
-            ),
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Amount (Rs.)": st.column_config.NumberColumn(
-                    "Amount (Rs.)",
-                    format="Rs. %.2f"
-                )
-            }
-        )
+            )
+
         
         # Transaction Actions
-        with st.expander("⚙️ Manage Selected Transaction", expanded=False):
+    with st.expander("⚙️ Manage Selected Transaction", expanded=False):
 
             transaction_ids = filtered_df["id"].astype(int).tolist()
 
@@ -480,32 +455,33 @@ if page == "Transactions":
                     use_container_width=True
                 )
 
-        # Handle form buttons
-        if update_button:
+            # Handle form buttons
+            if update_button:
 
-            if not edit_category.strip():
-                st.error("Please enter a category.")
+                if not edit_category.strip():
+                    st.error("Please enter a category.")
 
-            else:
-                update_transaction(
-                    int(edit_id),
-                    edit_date,
-                    edit_type,
-                    edit_category.strip(),
-                    edit_amount,
-                    edit_note.strip()
-                )
+                else:
+                    update_transaction(
+                        int(edit_id),
+                        edit_date,
+                        edit_type,
+                        edit_category.strip(),
+                        edit_amount,
+                        edit_note.strip()
+                    )
 
-                del st.session_state["edit_transaction_id"]
-                st.success("Transaction updated successfully!")
+                    st.session_state.pop("edit_transaction_id", None)
+                    st.success("Transaction updated successfully!")
+                    st.rerun()
+
+            if cancel_button:
+                st.session_state.pop("edit_transaction_id", None)
                 st.rerun()
 
-        if cancel_button:
-            del st.session_state["edit_transaction_id"]
-            st.rerun()
-
-    else:
-        del st.session_state["edit_transaction_id"]
+        else:
+            st.warning("The selected transaction could not be found.")
+            st.session_state.pop("edit_transaction_id", None)
 
 # BUDGET TRACKER
 if page == "Budget Tracker":
@@ -1060,7 +1036,17 @@ if page == "Dashboard":
                     title_font_size=18,
                     margin=dict(l=20, r=20, t=60, b=20),
                     plot_bgcolor="white",
-                    paper_bgcolor="white"
+                    paper_bgcolor="white",
+                    font=dict(color="#222222"),
+                    title_font=dict(color="#222222", size=18),
+                    xaxis=dict(
+                        title_font=dict(color="#222222"),
+                        tickfont=dict(color="#222222")
+                    ),
+                    yaxis=dict(
+                        title_font=dict(color="#222222"),
+                        tickfont=dict(color="#222222")
+                    )
                 )
 
                 category_chart.update_traces(
@@ -1126,6 +1112,16 @@ if page == "Dashboard":
                 margin=dict(l=20, r=20, t=60, b=20),
                 plot_bgcolor="white",
                 paper_bgcolor="white",
+                font=dict(color="#222222"),
+                title_font=dict(color="#222222", size=18),
+                xaxis=dict(
+                    title_font=dict(color="#222222"),
+                    tickfont=dict(color="#222222")
+                ),
+                yaxis=dict(
+                    title_font=dict(color="#222222"),
+                    tickfont=dict(color="#222222")
+                ),
                 bargap=0.25
             )
 
@@ -1196,10 +1192,6 @@ if page == "Data Backup & Restore":
                 # Validate uploaded database
                 validate_backup(temp_path)
 
-                # Close current database connection
-                conn.commit()
-                conn.close()
-
                 # Replace current database
                 os.replace(temp_path, "finance.db")
                 temp_path = None
@@ -1214,4 +1206,3 @@ if page == "Data Backup & Restore":
                 if temp_path and os.path.exists(temp_path):
                     os.remove(temp_path)
 
-conn.close()
