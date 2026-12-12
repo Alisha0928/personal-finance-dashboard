@@ -25,15 +25,13 @@ A web-based Personal Finance Dashboard built using Python and Streamlit. This ap
 
 ## 📂 Project Structure
 
-```text
 finance-dashboard/
 │
 ├── app.py
-├── finance.db
+├── database.py
 ├── requirements.txt
 ├── README.md
 └── .gitignore
-```
 
 *Note: The SQLite database is created locally when the application runs, if it does not already exist.*
 
@@ -74,7 +72,7 @@ pip install -r requirements.txt
 ### 6. Run the application
 
 ```bash
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
 The dashboard will open in your web browser.
@@ -86,3 +84,27 @@ The main objective of this project is to develop a simple and user-friendly fina
 ## 👩‍💻 Developer
 
 **Developed as a Python portfolio project.**
+
+## 📸 Project Screenshots
+
+### 1. Dashboard Overview
+![Dashboard Overview](screenshots/Dashboard1.png)
+
+### 2. Dashboard Analytics
+![Dashboard Analytics](screenshots/Dashboard2.png)
+
+![Dashboard Charts](screenshots/Dashboard3.png)
+
+### 3. Transaction Management
+![Transaction Management](screenshots/Transaction1.png)
+
+![Transaction Management](screenshots/Transaction2.png)
+
+### 4. Budget Tracker
+![Budget Tracker](screenshots/Budget_tracker.png)
+
+### 5. Financial Reports
+![Financial Reports](screenshots/Financial_report.png)
+
+### 6. Data Backup
+![Data Backup](screenshots/Data_backup.png)
